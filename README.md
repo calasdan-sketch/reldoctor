@@ -9,7 +9,7 @@
 - **Sdist**: top-level root dir, `pyproject.toml`/`setup.py`, `PKG-INFO`, LICENSE/COPYING file
 - **Filenames**: wheel names with 5 or 6 dash-separated parts, no plain `linux_*` platform tag (PyPI rejects it; use manylinux/musllinux), project names normalized per PEP 427/625 (`my_pkg-1.0.tar.gz`, warning), and a warning for `.zip` sdists (PyPI only accepts `.tar.gz`)
 - **Contents**: secret-looking file names in a wheel or sdist (`.env`, `id_rsa*`, `*.pem`, `*.key`, `.pypirc`, `.netrc`; error, judged by name only, so verify before upload), and in wheels: bytecode (`*.pyc`, `__pycache__/`), a top-level `tests/` or `test/` package, repeated zip entries; any artifact over PyPI's default 100 MB per-file limit
-- **Cross-artifact**: version drift between wheel and sdist (by filename)
+- **Cross-artifact**: version drift between wheel and sdist (by filename); wheel METADATA vs sdist PKG-INFO on Name, Version, Requires-Python and Requires-Dist (fields the sdist lists as `Dynamic` are skipped; an sdist with Metadata-Version below 2.2 can't mark fields static, so the comparison is skipped with an info line)
 
 ## Install
 
@@ -41,16 +41,18 @@ Exit codes: `0` clean (warnings allowed unless `--strict`), `1` findings, `2` us
 ## Release workflow
 
 ```yaml
-- run: pip install build reldoctor
+- run: pip install build reldoctor twine
 - run: python -m build
 - run: reldoctor dist/ --strict
+- run: twine check dist/*        # README rendering
 - run: twine upload dist/*
 ```
 
 ## Notes
 
 - Inspects artifacts, not sources — `reldoctor` reads the zips and tarballs, so what it checks is what installers get.
-- Pure stdlib: no `packaging`, no `twine` import. It complements (doesn't replace) `twine check`.
+- Pure stdlib: no `packaging`, no `twine` import.
+- **Pair with `twine check`.** reldoctor does not render your README; it only checks that a long description and `Description-Content-Type` are present. `twine check` does the rendering check.
 - Info-level findings (like the sdist version it found) never affect the exit code.
 
 ## License
