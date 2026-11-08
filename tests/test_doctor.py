@@ -19,7 +19,7 @@ from reldoctor.doctor import (
 def make_wheel(tmp, name="demo", version="1.0.0", meta_name=None, meta_version=None,
                extra_meta="", entry_points=None, include_record=True, corrupt=False,
                license_field="License: MIT", summary="A demo package",
-               requires_python=">=3.9", tamper=False):
+               requires_python=">=3.9", tamper=False, extra_files=None):
     dist = f"{name}-{version}.dist-info"
     path = tmp / f"{name}-{version}-py3-none-any.whl"
     if corrupt:
@@ -51,6 +51,8 @@ def make_wheel(tmp, name="demo", version="1.0.0", meta_name=None, meta_version=N
         put(z, "demo/__init__.py", "__version__ = '1.0.0'\n")
         if entry_points:
             put(z, f"{dist}/entry_points.txt", entry_points)
+        for member, data in (extra_files or {}).items():
+            put(z, member, data)
         if include_record:
             records.append(f"{dist}/RECORD,,")
             z.writestr(f"{dist}/RECORD", "\n".join(records) + "\n")
@@ -58,7 +60,7 @@ def make_wheel(tmp, name="demo", version="1.0.0", meta_name=None, meta_version=N
 
 
 def make_sdist(tmp, name="demo", version="1.0.0", build_config="pyproject.toml",
-               include_license=True, pkg_info=True):
+               include_license=True, pkg_info=True, extra_files=None):
     path = tmp / f"{name}-{version}.tar.gz"
     root = f"{name}-{version}"
     with tarfile.open(path, "w:gz") as tf:
@@ -74,6 +76,8 @@ def make_sdist(tmp, name="demo", version="1.0.0", build_config="pyproject.toml",
         if include_license:
             add(f"{root}/LICENSE", "MIT license text\n")
         add(f"{root}/demo/__init__.py", "x = 1\n")
+        for member, data in (extra_files or {}).items():
+            add(f"{root}/{member}", data)
     return str(path)
 
 
@@ -221,3 +225,60 @@ def test_record_row_without_hash_is_flagged(tmp_path):
         for n, b in items.items():
             z.writestr(n, b)
     assert "record_hash_mismatch" in codes(check_wheel(str(p)))
+
+
+WHL = "demo-1.0.0-py3-none-any.whl"
+
+
+@pytest.mark.parametrize("member,code,severity", [
+    ("demo/__pycache__/x.cpython-311.pyc", "pyc_in_wheel", "warn"),
+    ("demo/old.pyc", "pyc_in_wheel", "warn"),
+    ("tests/__init__.py", "toplevel_tests", "warn"),
+    ("test/test_x.py", "toplevel_tests", "warn"),
+    ("demo/.env", "secret_like_file", "error"),
+    ("demo/id_rsa", "secret_like_file", "error"),
+    ("demo/certs/server.pem", "secret_like_file", "error"),
+    ("demo/signing.key", "secret_like_file", "error"),
+    (".pypirc", "secret_like_file", "error"),
+    ("demo/.netrc", "secret_like_file", "error"),
+])
+def test_wheel_content_hygiene(tmp_path, member, code, severity):
+    make_wheel(tmp_path, extra_files={member: "x"})
+    found = [(f.code, f.severity) for f in check_wheel(str(tmp_path / WHL))]
+    assert found == [(code, severity)]
+
+
+def test_secret_message_does_not_claim_contents(tmp_path):
+    make_wheel(tmp_path, extra_files={"demo/.env": "x"})
+    msg = check_wheel(str(tmp_path / WHL))[0].message
+    assert "looks like a secret" in msg and "verify before upload" in msg
+
+
+def test_nested_tests_dir_is_fine(tmp_path):
+    make_wheel(tmp_path, extra_files={"demo/tests/test_a.py": "x", "demo/.env.example": "x"})
+    assert check_wheel(str(tmp_path / WHL)) == []
+
+
+def test_duplicate_zip_entry(tmp_path):
+    make_wheel(tmp_path)
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with zipfile.ZipFile(tmp_path / WHL, "a") as z:
+            z.writestr("demo/__init__.py", "__version__ = '1.0.0'\n")
+    assert "duplicate_entry" in codes(check_wheel(str(tmp_path / WHL)))
+
+
+def test_secret_like_file_in_sdist(tmp_path):
+    p = make_sdist(tmp_path, extra_files={".env": "TOKEN=x"})
+    assert "secret_like_file" in codes(check_sdist(p))
+
+
+def test_artifact_large(tmp_path, monkeypatch):
+    import reldoctor.doctor as d
+    make_wheel(tmp_path)
+    make_sdist(tmp_path)
+    assert "artifact_large" not in codes(diagnose_dist_dir(str(tmp_path)))
+    monkeypatch.setattr(d, "MAX_UPLOAD_BYTES", 100)
+    found = [f for f in diagnose_dist_dir(str(tmp_path)) if f.code == "artifact_large"]
+    assert len(found) == 2 and all(f.severity == "warn" for f in found)

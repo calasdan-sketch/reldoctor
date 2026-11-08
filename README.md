@@ -7,6 +7,7 @@
 - **Structure**: exactly one `.dist-info`, `WHEEL` and `RECORD` present, RECORD actually covering the files, every RECORD hash and size matching the file in the wheel (as pip checks on install), supported Metadata-Version
 - **Entry points**: `console_scripts` lines that parse (`name = pkg.module:attr`)
 - **Sdist**: top-level root dir, `pyproject.toml`/`setup.py`, `PKG-INFO`, LICENSE/COPYING file
+- **Contents**: secret-looking file names in a wheel or sdist (`.env`, `id_rsa*`, `*.pem`, `*.key`, `.pypirc`, `.netrc`; error, judged by name only, so verify before upload), and in wheels: bytecode (`*.pyc`, `__pycache__/`), a top-level `tests/` or `test/` package, repeated zip entries; any artifact over PyPI's default 100 MB per-file limit
 - **Cross-artifact**: version drift between wheel and sdist (by filename)
 
 ## Install

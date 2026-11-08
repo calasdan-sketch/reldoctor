@@ -16,6 +16,7 @@ import re
 import tarfile
 import urllib.error
 import zipfile
+from collections import Counter
 from urllib.request import urlopen
 from dataclasses import dataclass
 from typing import Dict, List, Optional
@@ -48,6 +49,36 @@ def parse_metadata(text: str) -> email.message.Message:
     """Parse RFC822-style metadata into a Message (keeps repeated headers such
     as Classifier listable via get_all — a plain dict would lose them)."""
     return email.parser.Parser().parsestr(text)
+
+
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # PyPI's default per-file upload limit
+SECRET_NAMES = (".env", ".pypirc", ".netrc")
+SECRET_SUFFIXES = (".pem", ".key")
+
+
+def content_hygiene(names: List[str], wheel: bool) -> List[Finding]:
+    """Files that shouldn't ship: secret-looking names; in wheels also bytecode, top-level tests, duplicates."""
+    out: List[Finding] = []
+    secrets = [n for n in names
+               if n.rsplit("/", 1)[-1] in SECRET_NAMES or n.rsplit("/", 1)[-1].startswith("id_rsa")
+               or n.endswith(SECRET_SUFFIXES)]
+    if secrets:
+        out.append(Finding("error", "secret_like_file",
+                           f"file name looks like a secret — verify before upload: {', '.join(secrets)}"))
+    if not wheel:
+        return out
+    pyc = [n for n in names if n.endswith(".pyc") or "__pycache__/" in n]
+    if pyc:
+        out.append(Finding("warn", "pyc_in_wheel", f"{len(pyc)} bytecode file(s) in the wheel (e.g. {pyc[0]})"))
+    tests = sorted({n.split("/", 1)[0] for n in names if n.split("/", 1)[0] in ("tests", "test") and "/" in n})
+    if tests:
+        out.append(Finding("warn", "toplevel_tests",
+                           f"top-level {', '.join(t + '/' for t in tests)} in the wheel installs a package named "
+                           f"{tests[0]!r} into site-packages"))
+    dupes = sorted(n for n, k in Counter(names).items() if k > 1)
+    if dupes:
+        out.append(Finding("error", "duplicate_entry", f"repeated zip entries: {', '.join(dupes)}"))
+    return out
 
 
 def record_hash_problems(zf: zipfile.ZipFile, record_path: str, record_lines: List[str]) -> List[str]:
@@ -89,6 +120,7 @@ def check_wheel(path: str) -> List[Finding]:
         meta_path = dist_infos[0]
         dist_dir = meta_path.rsplit("/", 1)[0]
         meta = parse_metadata(zf.read(meta_path).decode("utf-8", "replace"))
+        out.extend(content_hygiene(names, wheel=True))
 
         fname = os.path.basename(path)
         parts = fname.split("-")
@@ -174,7 +206,8 @@ def check_sdist(path: str) -> List[Finding]:
         return [Finding("error", "sdist_corrupt", f"{os.path.basename(path)} is not a valid tarball")]
     with tf:
         members = tf.getnames()
-        top = {m.split("/", 1)[0] for m in members}
+        out.extend(content_hygiene(members, wheel=False))
+        top ={m.split("/", 1)[0] for m in members}
         if len(top) != 1:
             out.append(Finding("error", "sdist_no_root", "sdist should contain exactly one top-level directory"))
         root = sorted(top)[0] if top else ""
@@ -224,6 +257,12 @@ def diagnose_dist_dir(dist_dir: str, pypi: bool = False) -> List[Finding]:
         out.append(Finding("warn", "missing_wheel", "no wheel built; pip will fall back to the sdist"))
     if not sdists:
         out.append(Finding("warn", "missing_sdist", "no sdist built; PyPI encourages shipping one"))
+
+    for f in wheels + sdists:
+        size = os.path.getsize(os.path.join(dist_dir, f))
+        if size > MAX_UPLOAD_BYTES:
+            out.append(Finding("warn", "artifact_large",
+                               f"{f} is {size / 1024 / 1024:.0f} MB; PyPI's default per-file limit is 100 MB"))
 
     versions = set()
     for w in wheels:
