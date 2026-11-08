@@ -107,6 +107,26 @@ def record_hash_problems(zf: zipfile.ZipFile, record_path: str, record_lines: Li
     return bad
 
 
+def filename_name(name: str) -> str:
+    """Project name as PEP 427/625 filenames spell it: lowercase, runs of -_. become _."""
+    return re.sub(r"[-_.]+", "_", name).lower()
+
+
+def check_wheel_filename(fname: str) -> List[Finding]:
+    out: List[Finding] = []
+    parts = fname[: -len(".whl")].split("-")
+    if len(parts) not in (5, 6):
+        return [Finding("error", "bad_wheel_filename",
+                        f"{fname}: expected name-version[-build]-python-abi-platform.whl")]
+    if any(t.startswith("linux_") for t in parts[-1].split(".")):
+        out.append(Finding("error", "linux_platform_tag",
+                           f"{fname}: PyPI rejects plain linux_* platform tags; use manylinux/musllinux"))
+    if parts[0] != filename_name(parts[0]):
+        out.append(Finding("warn", "non_normalized_filename",
+                           f"{fname}: name should be {filename_name(parts[0])!r} (PEP 427)"))
+    return out
+
+
 def check_wheel(path: str) -> List[Finding]:
     out: List[Finding] = []
     try:
@@ -126,6 +146,7 @@ def check_wheel(path: str) -> List[Finding]:
         fname = os.path.basename(path)
         parts = fname.split("-")
         file_proj, file_ver = parts[0], parts[1] if len(parts) > 1 else ""
+        out.extend(check_wheel_filename(fname))
 
         name, version = meta.get("Name", ""), meta.get("Version", "")
         if normalize(name) != normalize(file_proj.replace("_", "-")):
@@ -245,6 +266,11 @@ def check_entry_target(zf: zipfile.ZipFile, names: List[str], line: str) -> List
 
 def check_sdist(path: str) -> List[Finding]:
     out: List[Finding] = []
+    fname = os.path.basename(path)
+    name, _, version = fname[: -len(".tar.gz")].rpartition("-")
+    if name and name != filename_name(name):
+        out.append(Finding("warn", "non_normalized_filename",
+                           f"{fname}: should be {filename_name(name)}-{version}.tar.gz (PEP 625)"))
     try:
         tf = tarfile.open(path, "r:*")
     except tarfile.TarError:
@@ -295,9 +321,12 @@ def diagnose_dist_dir(dist_dir: str, pypi: bool = False) -> List[Finding]:
     """
     wheels = sorted(f for f in os.listdir(dist_dir) if f.endswith(".whl"))
     sdists = sorted(f for f in os.listdir(dist_dir) if f.endswith(".tar.gz"))
-    out: List[Finding] = []
+    out: List[Finding] = [
+        Finding("warn", "zip_sdist", f"{z}: PyPI only accepts .tar.gz sdists")
+        for z in sorted(f for f in os.listdir(dist_dir) if f.endswith(".zip"))
+    ]
     if not wheels and not sdists:
-        return [Finding("error", "no_artifacts", f"no .whl or .tar.gz files in {dist_dir}")]
+        return out + [Finding("error", "no_artifacts", f"no .whl or .tar.gz files in {dist_dir}")]
     if not wheels:
         out.append(Finding("warn", "missing_wheel", "no wheel built; pip will fall back to the sdist"))
     if not sdists:

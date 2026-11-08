@@ -320,3 +320,46 @@ def test_entry_point_dotted_attr_checks_first_name(tmp_path):
 def test_entry_point_compiled_module_is_info(tmp_path):
     files = {"demo/fast.cpython-311-x86_64-linux-gnu.so": "binary"}
     assert ep_codes(tmp_path, "demo = demo.fast:main", files) == [("info", "entry_point_unverified")]
+
+
+def rename(src, dst):
+    import os
+    os.replace(src, dst)
+    return str(dst)
+
+
+def test_linux_platform_tag_is_error(tmp_path):
+    p = rename(make_wheel(tmp_path, name="pkg", version="1.0"), tmp_path / "pkg-1.0-cp312-cp312-linux_x86_64.whl")
+    found = [f for f in check_wheel(p) if f.code == "linux_platform_tag"]
+    assert len(found) == 1 and found[0].severity == "error" and "manylinux" in found[0].message
+    ok = rename(p, tmp_path / "pkg-1.0-cp312-cp312-manylinux_2_17_x86_64.whl")
+    assert "linux_platform_tag" not in codes(check_wheel(ok))
+
+
+@pytest.mark.parametrize("fname", ["pkg-1.0-py3-none.whl", "pkg-1.0-1-2-py3-none-any.whl"])
+def test_bad_wheel_filename(tmp_path, fname):
+    p = rename(make_wheel(tmp_path, name="pkg", version="1.0"), tmp_path / fname)
+    assert "bad_wheel_filename" in codes(check_wheel(p))
+
+
+def test_build_tag_wheel_filename_is_fine(tmp_path):
+    p = rename(make_wheel(tmp_path, name="pkg", version="1.0"), tmp_path / "pkg-1.0-1-py3-none-any.whl")
+    assert "bad_wheel_filename" not in codes(check_wheel(p))
+
+
+def test_non_normalized_sdist_filename(tmp_path):
+    p = make_sdist(tmp_path, name="My.Pkg", version="1.0")
+    found = [f for f in check_sdist(p) if f.code == "non_normalized_filename"]
+    assert len(found) == 1 and found[0].severity == "warn" and "my_pkg-1.0.tar.gz" in found[0].message
+    assert "non_normalized_filename" not in codes(check_sdist(make_sdist(tmp_path, name="my_pkg", version="1.0")))
+
+
+def test_non_normalized_wheel_filename(tmp_path):
+    p = make_wheel(tmp_path, name="My.Pkg", version="1.0", meta_name="My.Pkg")
+    assert "non_normalized_filename" in codes(check_wheel(p))
+
+
+def test_zip_sdist_only(tmp_path):
+    (tmp_path / "x-1.0.zip").write_bytes(b"PK")
+    found = codes(diagnose_dist_dir(str(tmp_path)))
+    assert "zip_sdist" in found
