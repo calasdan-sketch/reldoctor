@@ -14,7 +14,9 @@ import io
 import os
 import re
 import tarfile
+import urllib.error
 import zipfile
+from urllib.request import urlopen
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
@@ -192,8 +194,27 @@ def check_sdist(path: str) -> List[Finding]:
     return out
 
 
-def diagnose_dist_dir(dist_dir: str) -> List[Finding]:
-    """Diagnose every artifact in a dist directory, plus cross-artifact checks."""
+def check_pypi(name: str, version: str) -> Finding:
+    """Ask PyPI whether ``name==version`` is already published (one GET, 10 s timeout)."""
+    url = f"https://pypi.org/pypi/{normalize(name)}/{version}/json"
+    try:
+        with urlopen(url, timeout=10):
+            pass
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return Finding("info", "pypi_version_free", f"{name} {version} is not on PyPI yet")
+        return Finding("warn", "pypi_unreachable", f"PyPI check failed (HTTP {e.code}); not verified")
+    except (urllib.error.URLError, OSError) as e:
+        return Finding("warn", "pypi_unreachable", f"PyPI check failed ({e}); not verified")
+    return Finding("error", "version_exists",
+                   f"{name} {version} is already on PyPI; PyPI will reject upload: File already exists")
+
+
+def diagnose_dist_dir(dist_dir: str, pypi: bool = False) -> List[Finding]:
+    """Diagnose every artifact in a dist directory, plus cross-artifact checks.
+
+    ``pypi=True`` adds one network call (see :func:`check_pypi`); off by default.
+    """
     wheels = sorted(f for f in os.listdir(dist_dir) if f.endswith(".whl"))
     sdists = sorted(f for f in os.listdir(dist_dir) if f.endswith(".tar.gz"))
     out: List[Finding] = []
@@ -218,4 +239,9 @@ def diagnose_dist_dir(dist_dir: str) -> List[Finding]:
             versions.add(m.group(1))
     if len(versions) > 1:
         out.append(Finding("error", "version_drift", f"artifacts disagree on version: {sorted(versions)}"))
+    if pypi:
+        # name and version as the upload will carry them (from the filename)
+        first = wheels[0].split("-")[:2] if wheels else sdists[0][: -len(".tar.gz")].rsplit("-", 1)
+        if len(first) == 2:
+            out.append(check_pypi(*first))
     return out

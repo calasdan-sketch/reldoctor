@@ -22,7 +22,10 @@ python -m build                 # build your dists
 reldoctor dist/                 # audit them
 reldoctor dist/ --strict        # warnings fail too (release mode)
 reldoctor dist/ --json          # machine-readable
+reldoctor dist/ --pypi          # also ask pypi.org if this version is already published
 ```
+
+Offline by default. `--pypi` is the only network call: one GET to `https://pypi.org/pypi/<name>/<version>/json` (10 s timeout). If the version exists it is an error (PyPI would reject the upload with "File already exists"); if PyPI can't be reached it is a warning saying the check was not done, never a pass.
 
 ```
 WARN  missing_sdist            no sdist built; PyPI encourages shipping one

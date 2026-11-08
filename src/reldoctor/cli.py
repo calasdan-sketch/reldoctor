@@ -16,12 +16,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("dist_dir", help="directory containing built .whl / .tar.gz files")
     ap.add_argument("--strict", action="store_true", help="warnings also fail")
+    ap.add_argument("--pypi", action="store_true",
+                    help="also ask pypi.org whether this version is already published (network; off by default)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--version", action="version", version=f"reldoctor {__version__}")
     args = ap.parse_args(argv)
 
     try:
-        findings = diagnose_dist_dir(args.dist_dir)
+        findings = diagnose_dist_dir(args.dist_dir, pypi=args.pypi)
     except (FileNotFoundError, NotADirectoryError):
         print(f"reldoctor: no such directory: {args.dist_dir}", file=sys.stderr)
         return 2
