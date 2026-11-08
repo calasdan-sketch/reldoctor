@@ -5,7 +5,7 @@
 - **Versions**: PEP 440 canonical form, PyPI-illegal local segments (`+local`), dev releases, wheel/sdist agreement, METADATA vs filename agreement
 - **Metadata**: Name/Version vs filename, Summary, Requires-Python, license field or classifier, long description + `Description-Content-Type` (so PyPI renders it instead of dumping raw text)
 - **Structure**: exactly one `.dist-info`, `WHEEL` and `RECORD` present, RECORD actually covering the files, every RECORD hash and size matching the file in the wheel (as pip checks on install), supported Metadata-Version
-- **Entry points**: `console_scripts` lines that parse (`name = pkg.module:attr`)
+- **Entry points**: `console_scripts` lines that parse (`name = pkg.module:attr`), and for `console_scripts`/`gui_scripts` a static check (no import, no install) that `pkg/module.py` or `pkg/module/__init__.py` is in the wheel and binds `attr` at top level (def, class, assignment or import). Compiled modules, star imports and module `__getattr__` are reported as not statically verifiable
 - **Sdist**: top-level root dir, `pyproject.toml`/`setup.py`, `PKG-INFO`, LICENSE/COPYING file
 - **Contents**: secret-looking file names in a wheel or sdist (`.env`, `id_rsa*`, `*.pem`, `*.key`, `.pypirc`, `.netrc`; error, judged by name only, so verify before upload), and in wheels: bytecode (`*.pyc`, `__pycache__/`), a top-level `tests/` or `test/` package, repeated zip entries; any artifact over PyPI's default 100 MB per-file limit
 - **Cross-artifact**: version drift between wheel and sdist (by filename)

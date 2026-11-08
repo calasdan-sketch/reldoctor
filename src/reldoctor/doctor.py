@@ -5,6 +5,7 @@ the source tree — so findings reflect what installers and PyPI will see.
 """
 from __future__ import annotations
 
+import ast
 import base64
 import csv
 import email.message
@@ -195,7 +196,51 @@ def check_wheel(path: str) -> List[Finding]:
                     continue
                 if "=" not in line or not ENTRY_POINT.match(line):
                     out.append(Finding("error", "bad_entry_point", f"unparseable entry point: {line!r}"))
+                elif section in ("console_scripts", "gui_scripts"):
+                    out.extend(check_entry_target(zf, names, line))
     return out
+
+
+def _top_level_names(tree: ast.Module) -> set:
+    bound = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+        elif isinstance(node, ast.Assign):
+            bound.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            bound.add(node.target.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            bound.update((a.asname or a.name).split(".")[0] for a in node.names)
+    return bound
+
+
+def check_entry_target(zf: zipfile.ZipFile, names: List[str], line: str) -> List[Finding]:
+    """Static smoke test: does ``pkg.mod:attr`` exist in the wheel? (No import, no install.)"""
+    target = line.split("=", 1)[1].strip()
+    module, _, attr = (part.strip() for part in target.partition(":"))
+    base = module.replace(".", "/")
+    source = next((n for n in (f"{base}.py", f"{base}/__init__.py") if n in names), None)
+    if source is None:
+        if any(n.startswith(base + ".") and n.endswith((".so", ".pyd")) for n in names):
+            return [Finding("info", "entry_point_unverified",
+                            f"{target}: compiled extension module, not statically verifiable")]
+        return [Finding("error", "entry_point_missing_module",
+                        f"{target}: neither {base}.py nor {base}/__init__.py is in the wheel")]
+    if not attr:
+        return []
+    try:
+        tree = ast.parse(zf.read(source))
+    except SyntaxError as e:
+        return [Finding("error", "entry_point_missing_attr", f"{target}: {source} does not parse ({e.msg})")]
+    bound = _top_level_names(tree)
+    if "*" in bound or "__getattr__" in bound:
+        return [Finding("info", "entry_point_unverified",
+                        f"{target}: {source} uses a star import or __getattr__, not statically verifiable")]
+    if attr.split(".")[0] not in bound:
+        return [Finding("error", "entry_point_missing_attr",
+                        f"{target}: {source} has no top-level {attr.split('.')[0]!r}")]
+    return []
 
 
 def check_sdist(path: str) -> List[Finding]:

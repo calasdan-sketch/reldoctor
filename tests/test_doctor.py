@@ -129,7 +129,8 @@ def test_missing_record(tmp_path):
 
 
 def test_entry_point_validation(tmp_path):
-    make_wheel(tmp_path, entry_points="[console_scripts]\ndemo = demo.cli:main\n")
+    make_wheel(tmp_path, entry_points="[console_scripts]\ndemo = demo.cli:main\n",
+               extra_files={"demo/cli.py": "def main():\n    pass\n"})
     assert check_wheel(str(tmp_path / "demo-1.0.0-py3-none-any.whl")) == []
 
     make_wheel(tmp_path, name="bad", version="1.0.0",
@@ -282,3 +283,40 @@ def test_artifact_large(tmp_path, monkeypatch):
     monkeypatch.setattr(d, "MAX_UPLOAD_BYTES", 100)
     found = [f for f in diagnose_dist_dir(str(tmp_path)) if f.code == "artifact_large"]
     assert len(found) == 2 and all(f.severity == "warn" for f in found)
+
+
+def ep_codes(tmp_path, ep_line, files):
+    make_wheel(tmp_path, entry_points=f"[console_scripts]\n{ep_line}\n", extra_files=files)
+    return [(f.severity, f.code) for f in check_wheel(str(tmp_path / WHL))]
+
+
+def test_entry_point_missing_attr(tmp_path):
+    files = {"demo/cli.py": "import sys\n\ndef main():\n    return 0\n"}
+    assert ep_codes(tmp_path, "demo = demo.cli:mian", files) == [("error", "entry_point_missing_attr")]
+
+
+def test_entry_point_missing_module(tmp_path):
+    assert ep_codes(tmp_path, "demo = demo.nope:main", {}) == [("error", "entry_point_missing_module")]
+
+
+@pytest.mark.parametrize("src", [
+    "def main(): pass\n",
+    "async def main(): pass\n",
+    "class main: pass\n",
+    "main = lambda: 0\n",
+    "main: object = None\n",
+    "from ._impl import main\n",
+    "import thing as main\n",
+])
+def test_entry_point_attr_bindings_accepted(tmp_path, src):
+    assert ep_codes(tmp_path, "demo = demo.cli:main", {"demo/cli/__init__.py": src}) == []
+
+
+def test_entry_point_dotted_attr_checks_first_name(tmp_path):
+    files = {"demo/cli.py": "class App:\n    def run(self): pass\n"}
+    assert ep_codes(tmp_path, "demo = demo.cli:App.run", files) == []
+
+
+def test_entry_point_compiled_module_is_info(tmp_path):
+    files = {"demo/fast.cpython-311-x86_64-linux-gnu.so": "binary"}
+    assert ep_codes(tmp_path, "demo = demo.fast:main", files) == [("info", "entry_point_unverified")]
