@@ -5,7 +5,10 @@ the source tree — so findings reflect what installers and PyPI will see.
 """
 from __future__ import annotations
 
+import base64
+import csv
 import email.message
+import hashlib
 import email.parser
 import io
 import os
@@ -43,6 +46,31 @@ def parse_metadata(text: str) -> email.message.Message:
     """Parse RFC822-style metadata into a Message (keeps repeated headers such
     as Classifier listable via get_all — a plain dict would lose them)."""
     return email.parser.Parser().parsestr(text)
+
+
+def record_hash_problems(zf: zipfile.ZipFile, record_path: str, record_lines: List[str]) -> List[str]:
+    """Files whose RECORD hash or size doesn't match the zip member.
+
+    Only RECORD itself (and its .jws/.p7s signatures) may be listed without a hash.
+    """
+    names = set(zf.namelist())
+    unhashed_ok = {record_path, record_path + ".jws", record_path + ".p7s"}
+    bad: List[str] = []
+    for row in csv.reader(record_lines):
+        if not row or row[0] in unhashed_ok:
+            continue
+        member = row[0]
+        hash_field = row[1] if len(row) > 1 else ""
+        size_field = row[2] if len(row) > 2 else ""
+        algo, _, expected = hash_field.partition("=")
+        if member not in names or not expected or algo not in hashlib.algorithms_guaranteed:
+            bad.append(member)
+            continue
+        data = zf.read(member)
+        actual = base64.urlsafe_b64encode(hashlib.new(algo, data).digest()).rstrip(b"=").decode()
+        if actual != expected or (size_field and size_field != str(len(data))):
+            bad.append(member)
+    return bad
 
 
 def check_wheel(path: str) -> List[Finding]:
@@ -114,6 +142,11 @@ def check_wheel(path: str) -> List[Finding]:
             if missing:
                 out.append(Finding("warn", "record_incomplete",
                                   f"{len(missing)} file(s) absent from RECORD (e.g. {missing[0]})"))
+            bad = record_hash_problems(zf, f"{dist_dir}/RECORD", record_lines)
+            if bad:
+                out.append(Finding("error", "record_hash_mismatch",
+                                  f"{len(bad)} file(s) don't match their RECORD hash/size (e.g. {bad[0]}); "
+                                  "pip verifies these on install"))
 
         ep_path = f"{dist_dir}/entry_points.txt"
         if ep_path in names:

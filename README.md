@@ -4,7 +4,7 @@
 
 - **Versions**: PEP 440 canonical form, PyPI-illegal local segments (`+local`), dev releases, wheel/sdist agreement, METADATA vs filename agreement
 - **Metadata**: Name/Version vs filename, Summary, Requires-Python, license field or classifier, long description + `Description-Content-Type` (so PyPI renders it instead of dumping raw text)
-- **Structure**: exactly one `.dist-info`, `WHEEL` and `RECORD` present, RECORD actually covering the files, supported Metadata-Version
+- **Structure**: exactly one `.dist-info`, `WHEEL` and `RECORD` present, RECORD actually covering the files, every RECORD hash and size matching the file in the wheel (as pip checks on install), supported Metadata-Version
 - **Entry points**: `console_scripts` lines that parse (`name = pkg.module:attr`)
 - **Sdist**: top-level root dir, `pyproject.toml`/`setup.py`, `PKG-INFO`, LICENSE/COPYING file
 - **Cross-artifact**: version drift between wheel and sdist (by filename)

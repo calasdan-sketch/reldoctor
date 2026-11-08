@@ -1,4 +1,6 @@
 """Artifact tests: build synthetic wheels/sdists and diagnose them."""
+import base64
+import hashlib
 import io
 import tarfile
 import zipfile
@@ -17,7 +19,7 @@ from reldoctor.doctor import (
 def make_wheel(tmp, name="demo", version="1.0.0", meta_name=None, meta_version=None,
                extra_meta="", entry_points=None, include_record=True, corrupt=False,
                license_field="License: MIT", summary="A demo package",
-               requires_python=">=3.9"):
+               requires_python=">=3.9", tamper=False):
     dist = f"{name}-{version}.dist-info"
     path = tmp / f"{name}-{version}-py3-none-any.whl"
     if corrupt:
@@ -34,15 +36,21 @@ def make_wheel(tmp, name="demo", version="1.0.0", meta_name=None, meta_version=N
         f"{extra_meta}\n"
         f"# demo\n\nLong description body.\n"
     )
+    records = []
+
+    def put(z, member, data):
+        blob = data.encode()
+        digest = base64.urlsafe_b64encode(hashlib.sha256(blob).digest()).rstrip(b"=").decode()
+        records.append(f"{member},sha256={digest},{len(blob)}")
+        z.writestr(member, blob + (b"# edited after RECORD\n" if tamper and member.endswith(".py") else b""))
+
     with zipfile.ZipFile(path, "w") as z:
-        z.writestr(f"{dist}/METADATA", meta)
-        z.writestr(f"{dist}/WHEEL",
-                   "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
-        z.writestr("demo/__init__.py", "__version__ = '1.0.0'\n")
-        records = [f"{dist}/METADATA,,", f"{dist}/WHEEL,,", "demo/__init__.py,,"]
+        put(z, f"{dist}/METADATA", meta)
+        put(z, f"{dist}/WHEEL",
+            "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+        put(z, "demo/__init__.py", "__version__ = '1.0.0'\n")
         if entry_points:
-            z.writestr(f"{dist}/entry_points.txt", entry_points)
-            records.append(f"{dist}/entry_points.txt,,")
+            put(z, f"{dist}/entry_points.txt", entry_points)
         if include_record:
             records.append(f"{dist}/RECORD,,")
             z.writestr(f"{dist}/RECORD", "\n".join(records) + "\n")
@@ -191,3 +199,25 @@ def test_empty_dir_and_missing_dir(tmp_path):
     assert codes(diagnose_dist_dir(str(tmp_path))) == ["no_artifacts"]
     with pytest.raises(FileNotFoundError):
         diagnose_dist_dir(str(tmp_path / "nope"))
+
+
+def test_record_hash_mismatch(tmp_path):
+    p = make_wheel(tmp_path, tamper=True)
+    found = [f for f in check_wheel(p) if f.code == "record_hash_mismatch"]
+    assert len(found) == 1 and found[0].severity == "error"
+    assert "1 file(s)" in found[0].message and "demo/__init__.py" in found[0].message
+
+
+def test_record_row_without_hash_is_flagged(tmp_path):
+    p = tmp_path / "demo-1.0.0-py3-none-any.whl"
+    make_wheel(tmp_path)
+    with zipfile.ZipFile(p) as z:
+        items = {n: z.read(n) for n in z.namelist()}
+    rec = "demo-1.0.0.dist-info/RECORD"
+    items[rec] = b"\n".join(
+        (line.split(b",")[0] + b",," if line.startswith(b"demo/") else line)
+        for line in items[rec].splitlines()) + b"\n"
+    with zipfile.ZipFile(p, "w") as z:
+        for n, b in items.items():
+            z.writestr(n, b)
+    assert "record_hash_mismatch" in codes(check_wheel(str(p)))
