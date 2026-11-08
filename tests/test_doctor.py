@@ -70,7 +70,8 @@ def make_sdist(tmp, name="demo", version="1.0.0", build_config="pyproject.toml",
             info.size = len(blob)
             tf.addfile(info, io.BytesIO(blob))
         if pkg_info:
-            add(f"{root}/PKG-INFO", f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
+            add(f"{root}/PKG-INFO", pkg_info if isinstance(pkg_info, str)
+                else f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n")
         if build_config:
             add(f"{root}/{build_config}", "[project]\nname = 'demo'\n")
         if include_license:
@@ -363,3 +364,45 @@ def test_zip_sdist_only(tmp_path):
     (tmp_path / "x-1.0.zip").write_bytes(b"PK")
     found = codes(diagnose_dist_dir(str(tmp_path)))
     assert "zip_sdist" in found
+
+
+def pkg_info(md="2.2", rp=">=3.9", extra=""):
+    return f"Metadata-Version: {md}\nName: demo\nVersion: 1.0.0\nRequires-Python: {rp}\n{extra}"
+
+
+def drift(tmp_path):
+    return [f for f in diagnose_dist_dir(str(tmp_path)) if f.code in ("metadata_drift", "metadata_drift_skipped")]
+
+
+def test_metadata_drift_requires_python(tmp_path):
+    make_wheel(tmp_path)  # Requires-Python: >=3.9
+    make_sdist(tmp_path, pkg_info=pkg_info(rp=">=3.8"))
+    found = drift(tmp_path)
+    assert [(f.severity, f.code) for f in found] == [("error", "metadata_drift")]
+    assert "Requires-Python" in found[0].message and ">=3.8" in found[0].message and ">=3.9" in found[0].message
+
+
+def test_metadata_agreement_is_clean(tmp_path):
+    make_wheel(tmp_path, extra_meta="Requires-Dist: requests>=2\n")
+    make_sdist(tmp_path, pkg_info=pkg_info(extra="Requires-Dist: requests>=2\n"))
+    assert drift(tmp_path) == []
+
+
+def test_metadata_drift_requires_dist(tmp_path):
+    make_wheel(tmp_path, extra_meta="Requires-Dist: requests>=2\n")
+    make_sdist(tmp_path, pkg_info=pkg_info())
+    assert "Requires-Dist" in drift(tmp_path)[0].message
+
+
+def test_dynamic_fields_are_not_compared(tmp_path):
+    make_wheel(tmp_path)
+    make_sdist(tmp_path, pkg_info=pkg_info(rp=">=3.8", extra="Dynamic: Requires-Python\n"))
+    assert drift(tmp_path) == []
+
+
+def test_old_metadata_version_skips_with_info(tmp_path):
+    make_wheel(tmp_path)
+    make_sdist(tmp_path, pkg_info=pkg_info(md="2.1", rp=">=3.8"))
+    found = drift(tmp_path)
+    assert [(f.severity, f.code) for f in found] == [("info", "metadata_drift_skipped")]
+    assert "2.1" in found[0].message

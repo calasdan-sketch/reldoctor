@@ -314,6 +314,50 @@ def check_pypi(name: str, version: str) -> Finding:
                    f"{name} {version} is already on PyPI; PyPI will reject upload: File already exists")
 
 
+def read_metadata(path: str) -> Optional[email.message.Message]:
+    """Wheel METADATA or sdist PKG-INFO, or None if unreadable (other checks report why)."""
+    try:
+        if path.endswith(".whl"):
+            with zipfile.ZipFile(path) as zf:
+                metas = [n for n in zf.namelist() if n.endswith(".dist-info/METADATA")]
+                return parse_metadata(zf.read(metas[0]).decode("utf-8", "replace")) if len(metas) == 1 else None
+        with tarfile.open(path, "r:*") as tf:
+            top = tf.getnames()[0].split("/", 1)[0]
+            f = tf.extractfile(f"{top}/PKG-INFO")
+            return parse_metadata(f.read().decode("utf-8", "replace")) if f else None
+    except (zipfile.BadZipFile, tarfile.TarError, KeyError, IndexError, OSError):
+        return None
+
+
+def check_metadata_agreement(wheel: str, sdist: str) -> List[Finding]:
+    """Wheel METADATA vs sdist PKG-INFO on Name, Version, Requires-Python, Requires-Dist."""
+    wmeta, smeta = read_metadata(wheel), read_metadata(sdist)
+    if wmeta is None or smeta is None:
+        return []
+    md_ver = smeta.get("Metadata-Version", "")
+    try:
+        old = tuple(int(x) for x in md_ver.split(".")[:2]) < (2, 2)
+    except ValueError:
+        old = True
+    if old:
+        return [Finding("info", "metadata_drift_skipped",
+                        f"sdist Metadata-Version {md_ver} < 2.2 can't mark fields static, so they may "
+                        "legitimately differ from the wheel; wheel/sdist metadata not compared")]
+    dynamic = {d.strip().lower() for d in smeta.get_all("Dynamic", [])}
+    fields = {
+        "Name": lambda m: normalize(m.get("Name", "")),
+        "Version": lambda m: m.get("Version", ""),
+        "Requires-Python": lambda m: m.get("Requires-Python", ""),
+        "Requires-Dist": lambda m: sorted(set(m.get_all("Requires-Dist", []))),
+    }
+    out: List[Finding] = []
+    for field, get in fields.items():
+        if field.lower() not in dynamic and get(wmeta) != get(smeta):
+            out.append(Finding("error", "metadata_drift",
+                               f"{field} differs: wheel {get(wmeta)!r} vs sdist {get(smeta)!r}"))
+    return out
+
+
 def diagnose_dist_dir(dist_dir: str, pypi: bool = False) -> List[Finding]:
     """Diagnose every artifact in a dist directory, plus cross-artifact checks.
 
@@ -352,6 +396,9 @@ def diagnose_dist_dir(dist_dir: str, pypi: bool = False) -> List[Finding]:
             versions.add(m.group(1))
     if len(versions) > 1:
         out.append(Finding("error", "version_drift", f"artifacts disagree on version: {sorted(versions)}"))
+    if len(sdists) == 1:
+        for w in wheels:
+            out.extend(check_metadata_agreement(os.path.join(dist_dir, w), os.path.join(dist_dir, sdists[0])))
     if pypi:
         # name and version as the upload will carry them (from the filename)
         first = wheels[0].split("-")[:2] if wheels else sdists[0][: -len(".tar.gz")].rsplit("-", 1)
