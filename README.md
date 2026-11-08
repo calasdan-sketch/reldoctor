@@ -2,12 +2,12 @@
 
 **Upload day is too late to find out your release is broken.** Audit built artifacts — the exact wheel and sdist you're about to upload — the way PyPI and pip will read them:
 
-- **Versions**: PEP 440 parseability, PyPI-illegal local segments (`+local`), dev releases, wheel/sdist agreement, METADATA vs filename agreement
+- **Versions**: PEP 440 canonical form, PyPI-illegal local segments (`+local`), dev releases, wheel/sdist agreement, METADATA vs filename agreement
 - **Metadata**: Name/Version vs filename, Summary, Requires-Python, license field or classifier, long description + `Description-Content-Type` (so PyPI renders it instead of dumping raw text)
 - **Structure**: exactly one `.dist-info`, `WHEEL` and `RECORD` present, RECORD actually covering the files, supported Metadata-Version
 - **Entry points**: `console_scripts` lines that parse (`name = pkg.module:attr`)
 - **Sdist**: top-level root dir, `pyproject.toml`/`setup.py`, `PKG-INFO`, LICENSE/COPYING file
-- **Cross-artifact**: name and version drift between wheel and sdist
+- **Cross-artifact**: version drift between wheel and sdist (by filename)
 
 ## Install
 
@@ -27,7 +27,8 @@ reldoctor dist/ --json          # machine-readable
 ```
 WARN  missing_sdist            no sdist built; PyPI encourages shipping one
 WARN  no_content_type          long description present but no Description-Content-Type...
-2 error(s), 2 warning(s) — PASS
+
+0 error(s), 2 warning(s) — PASS
 ```
 
 Exit codes: `0` clean (warnings allowed unless `--strict`), `1` findings, `2` usage error.

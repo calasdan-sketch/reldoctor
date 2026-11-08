@@ -30,3 +30,9 @@ def test_strict_fails_on_warnings(tmp_path, capsys):
 
 def test_missing_dir_is_usage_error(tmp_path):
     assert main([str(tmp_path / "absent")]) == 2
+
+
+def test_file_instead_of_dir_is_usage_error(tmp_path):
+    f = tmp_path / "x.whl"
+    f.write_text("")
+    assert main([str(f)]) == 2

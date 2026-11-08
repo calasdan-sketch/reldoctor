@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         findings = diagnose_dist_dir(args.dist_dir)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         print(f"reldoctor: no such directory: {args.dist_dir}", file=sys.stderr)
         return 2
 
