@@ -13,7 +13,7 @@ A real run (on reldoctor's own freshly built wheel and sdist; offline, nothing e
 
 ```
 $ reldoctor dist/
-INFO  sdist_version            PKG-INFO version 0.1.2
+INFO  sdist_version            PKG-INFO version 0.1.3
 
 0 error(s), 0 warning(s) — PASS
 ```
@@ -54,7 +54,7 @@ reldoctor --help                # every option, with examples
 
 Exit codes: `0` clean (warnings allowed unless `--strict`), `1` findings, `2` usage error.
 
-Offline by default. `--pypi` is the only network call: one GET to `https://pypi.org/pypi/<name>/<version>/json` (10 s timeout). If the version exists it is an error (PyPI would reject the upload with "File already exists"); if PyPI can't be reached it is a warning saying the check was not done, never a pass.
+Offline by default. `--pypi` is the only network call: one GET to `https://pypi.org/pypi/<name>/<version>/json` (10 s timeout). If every file you are about to upload already exists it is an error (PyPI would reject the upload with "File already exists"); if only some of them are on PyPI (an earlier upload stopped half way) it is a warning naming the missing files; if PyPI can't be reached it is a warning saying the check was not done, never a pass.
 
 ### Release workflow
 
@@ -72,7 +72,7 @@ Offline by default. `--pypi` is the only network call: one GET to `https://pypi.
 - Inspects artifacts, not sources: it reads the zips and tarballs, so what it checks is what installers get.
 - Secret-looking files are judged by file name only. It does not read file contents for secrets, so verify before upload.
 - The entry-point check is static (no import, no install). Compiled modules, star imports and module `__getattr__` are reported as not statically verifiable.
-- Versions are checked against the canonical PEP 440 spelling only (`1.0.0rc1`, not `1.0.0-rc.1`), so a valid but non-canonical spelling is reported as an error.
+- Any valid PEP 440 spelling is accepted (`1.0.0-rc.1`, `v1.0`, `1.0.0RC1`) and compared in its canonical form; filenames and METADATA that spell one version differently do not count as a mismatch.
 - `--pypi` looks the version up on pypi.org. PyPI also refuses to re-upload a file name it has ever held, including deleted releases, and reldoctor cannot see that.
 - It checks a fixed list of known problems. A PASS means none of those were found, not that PyPI or pip will accept the release.
 - Info-level findings (like the sdist version it found) never affect the exit code.

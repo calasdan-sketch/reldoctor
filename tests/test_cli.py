@@ -1,4 +1,5 @@
 """CLI tests."""
+
 import json
 
 from reldoctor.cli import main
