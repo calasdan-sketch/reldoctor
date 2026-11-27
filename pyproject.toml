@@ -12,10 +12,22 @@ license = "MIT"
 authors = [{ name = "Calas Automations Inc.", email = "calasdan-sketch@users.noreply.github.com" }]
 keywords = ["packaging", "wheel", "sdist", "release", "metadata", "pypi", "qa"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "Environment :: Console",
     "Topic :: Software Development :: Build Tools",
 ]
+
+[project.urls]
+Homepage = "https://github.com/calasdan-sketch/reldoctor"
+Repository = "https://github.com/calasdan-sketch/reldoctor"
+Issues = "https://github.com/calasdan-sketch/reldoctor/issues"
+Changelog = "https://github.com/calasdan-sketch/reldoctor/blob/main/CHANGELOG.md"
 
 [project.scripts]
 reldoctor = "reldoctor.cli:main"

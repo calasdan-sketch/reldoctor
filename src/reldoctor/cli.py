@@ -13,6 +13,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="reldoctor",
         description="Audit wheel + sdist the way PyPI and pip will see them.",
+        epilog="examples:\n"
+               "  python -m build && reldoctor dist/     audit what you just built\n"
+               "  reldoctor dist/ --strict               warnings fail too (release mode)\n"
+               "  reldoctor dist/ --pypi                 also check pypi.org for this version\n\n"
+               "exit: 0 clean, 1 findings, 2 usage error",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("dist_dir", nargs="?", default="dist",
                     help="directory containing built .whl / .tar.gz files (default: dist)")
