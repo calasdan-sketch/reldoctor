@@ -2,5 +2,5 @@
 
 from .doctor import Finding, diagnose_dist_dir
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = ["diagnose_dist_dir", "Finding", "__version__"]
