@@ -8,7 +8,6 @@ import zipfile
 import pytest
 
 from reldoctor.doctor import (
-    Finding,
     check_sdist,
     check_wheel,
     diagnose_dist_dir,

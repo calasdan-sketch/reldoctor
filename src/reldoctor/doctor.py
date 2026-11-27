@@ -11,7 +11,6 @@ import csv
 import email.message
 import hashlib
 import email.parser
-import io
 import os
 import re
 import tarfile
@@ -20,7 +19,7 @@ import zipfile
 from collections import Counter
 from urllib.request import urlopen
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 PEP440 = re.compile(
     r"^([1-9][0-9]*!)?(0|[1-9][0-9]*)"
@@ -192,8 +191,8 @@ def check_wheel(path: str) -> List[Finding]:
         if f"{dist_dir}/RECORD" not in names:
             out.append(Finding("error", "no_record", f"{dist_dir}/RECORD missing"))
         else:
-            record_lines = [l for l in zf.read(f"{dist_dir}/RECORD").decode("utf-8", "replace").splitlines() if l.strip()]
-            listed = {l.split(",", 1)[0] for l in record_lines}
+            record_lines = [line for line in zf.read(f"{dist_dir}/RECORD").decode("utf-8", "replace").splitlines() if line.strip()]
+            listed = {line.split(",", 1)[0] for line in record_lines}
             missing = [n for n in names if n not in listed and not n.endswith("/")]
             if missing:
                 out.append(Finding("warn", "record_incomplete",
