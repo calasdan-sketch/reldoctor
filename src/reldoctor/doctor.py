@@ -28,7 +28,11 @@ PEP440 = re.compile(
     r"(\.post(0|[1-9][0-9]*))?"
     r"(\.dev(0|[1-9][0-9]*))?$"
 )
-ENTRY_POINT = re.compile(r"^[A-Za-z_][\w.-]*\s*=\s*[A-Za-z_][\w.]*\s*(:\s*[A-Za-z_][\w.]*)?$")
+# name = module[:attr] [extras]. The name may be any text without "=" (it may
+# start with a digit); extras are deprecated but still valid.
+ENTRY_POINT = re.compile(
+    r"^[^\s=\[][^=]*?\s*=\s*[A-Za-z_][\w.]*\s*(:\s*[A-Za-z_][\w.]*)?\s*(\[[^\]]*\])?$")
+LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|UNLICENSE)([-_.].*)?$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -221,13 +225,34 @@ def check_wheel(path: str) -> List[Finding]:
     return out
 
 
+def _target_names(target: ast.expr) -> set:
+    if isinstance(target, ast.Name):
+        return {target.id}
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return set().union(*(_target_names(t) for t in target.elts)) if target.elts else set()
+    if isinstance(target, ast.Starred):
+        return _target_names(target.value)
+    return set()
+
+
 def _top_level_names(tree: ast.Module) -> set:
+    return _bound_in(tree.body)
+
+
+def _bound_in(body: list) -> set:
+    """Names bound at module level, including inside top-level if/try/with/for/while blocks."""
     bound = set()
-    for node in tree.body:
+    for node in body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             bound.add(node.name)
+        elif isinstance(node, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try)):
+            for field in ("body", "orelse", "finalbody"):
+                bound |= _bound_in(getattr(node, field, []))
+            for handler in getattr(node, "handlers", []):
+                bound |= _bound_in(handler.body)
         elif isinstance(node, ast.Assign):
-            bound.update(t.id for t in node.targets if isinstance(t, ast.Name))
+            for t in node.targets:
+                bound |= _target_names(t)
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             bound.add(node.target.id)
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -237,7 +262,7 @@ def _top_level_names(tree: ast.Module) -> set:
 
 def check_entry_target(zf: zipfile.ZipFile, names: List[str], line: str) -> List[Finding]:
     """Static smoke test: does ``pkg.mod:attr`` exist in the wheel? (No import, no install.)"""
-    target = line.split("=", 1)[1].strip()
+    target = re.sub(r"\s*\[[^\]]*\]$", "", line.split("=", 1)[1].strip())
     module, _, attr = (part.strip() for part in target.partition(":"))
     base = module.replace(".", "/")
     source = next((n for n in (f"{base}.py", f"{base}/__init__.py") if n in names), None)
@@ -292,7 +317,7 @@ def check_sdist(path: str) -> List[Finding]:
             if not meta.get("Version"):
                 out.append(Finding("error", "sdist_no_version", "PKG-INFO has no Version"))
             out.append(Finding("info", "sdist_version", f"PKG-INFO version {meta.get('Version')}"))
-        if not any("LICENSE" in m.upper() or "COPYING" in m.upper() for m in members):
+        if not any(LICENSE_FILE.match(m.rsplit("/", 1)[-1]) for m in members):
             out.append(Finding("warn", "sdist_no_license_file", "no LICENSE/COPYING file in the sdist"))
     return out
 

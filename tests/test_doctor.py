@@ -405,3 +405,38 @@ def test_old_metadata_version_skips_with_info(tmp_path):
     found = drift(tmp_path)
     assert [(f.severity, f.code) for f in found] == [("info", "metadata_drift_skipped")]
     assert "2.1" in found[0].message
+
+
+def test_entry_point_name_may_start_with_digit_and_carry_extras(tmp_path):
+    files = {"demo/cli.py": "def main():\n    return 0\n"}
+    assert ep_codes(tmp_path, "7z = demo.cli:main", files) == []
+    assert ep_codes(tmp_path, "demo = demo.cli:main [extra1, extra2]", files) == []
+    # still rejected: a value that is not module:attr
+    assert ep_codes(tmp_path, "bad = not an entry point", files) == [("error", "bad_entry_point")]
+
+
+def test_entry_point_bound_conditionally_or_by_tuple_is_found(tmp_path):
+    guarded = ("try:\n    from ._impl import main\n"
+               "except ImportError:\n    def main():\n        return 1\n")
+    assert ep_codes(tmp_path, "demo = demo.cli:main", {"demo/cli.py": guarded}) == []
+    cond = "import sys\nif sys.platform == 'win32':\n    def main():\n        return 0\nelse:\n    main = None\n"
+    assert ep_codes(tmp_path, "demo = demo.cli:main", {"demo/cli.py": cond}) == []
+    tup = "main, other = (lambda: 0), 1\n"
+    assert ep_codes(tmp_path, "demo = demo.cli:main", {"demo/cli.py": tup}) == []
+    # a genuinely missing attr is still an error
+    assert ep_codes(tmp_path, "demo = demo.cli:nope", {"demo/cli.py": guarded}) == [
+        ("error", "entry_point_missing_attr")]
+
+
+def test_sdist_license_check_ignores_license_words_in_other_paths(tmp_path):
+    # project name and a module both contain "license"; neither is a license file
+    p = make_sdist(tmp_path, name="license-tool", include_license=False,
+                   extra_files={"license_tool/licenses.py": "x = 1\n"})
+    assert "sdist_no_license_file" in codes(check_sdist(p))
+
+
+def test_sdist_license_file_variants_accepted(tmp_path):
+    for member in ("LICENSE.txt", "LICENCE", "COPYING", "licenses/LICENSE-MIT"):
+        p = make_sdist(tmp_path, name="v" + str(abs(hash(member)) % 1000), include_license=False,
+                       extra_files={member: "text\n"})
+        assert "sdist_no_license_file" not in codes(check_sdist(p)), member

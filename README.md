@@ -1,7 +1,7 @@
 <!-- Image URLs are absolute on purpose: GitHub resolves relative paths, PyPI does not. -->
 ![reldoctor: Audit your wheel and sdist before you upload.](https://raw.githubusercontent.com/calasdan-sketch/reldoctor/main/docs/brand/reldoctor-banner.png)
 
-**Upload day is too late to find out your release is broken. reldoctor audits the exact wheel and sdist you are about to upload, the way PyPI and pip will read them.**
+**Upload day is too late to find out your release is broken. reldoctor audits the exact wheel and sdist you are about to upload and checks them against the PyPI and pip rules that most often break a release.**
 
 ```bash
 pip install reldoctor && python -m build && reldoctor dist/
@@ -13,7 +13,7 @@ A real run (on reldoctor's own freshly built wheel and sdist; offline, nothing e
 
 ```
 $ reldoctor dist/
-INFO  sdist_version            PKG-INFO version 0.1.1
+INFO  sdist_version            PKG-INFO version 0.1.2
 
 0 error(s), 0 warning(s) — PASS
 ```
@@ -72,6 +72,9 @@ Offline by default. `--pypi` is the only network call: one GET to `https://pypi.
 - Inspects artifacts, not sources: it reads the zips and tarballs, so what it checks is what installers get.
 - Secret-looking files are judged by file name only. It does not read file contents for secrets, so verify before upload.
 - The entry-point check is static (no import, no install). Compiled modules, star imports and module `__getattr__` are reported as not statically verifiable.
+- Versions are checked against the canonical PEP 440 spelling only (`1.0.0rc1`, not `1.0.0-rc.1`), so a valid but non-canonical spelling is reported as an error.
+- `--pypi` looks the version up on pypi.org. PyPI also refuses to re-upload a file name it has ever held, including deleted releases, and reldoctor cannot see that.
+- It checks a fixed list of known problems. A PASS means none of those were found, not that PyPI or pip will accept the release.
 - Info-level findings (like the sdist version it found) never affect the exit code.
 - Pure stdlib: no `packaging`, no `twine` import.
 
