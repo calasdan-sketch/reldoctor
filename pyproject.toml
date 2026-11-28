@@ -9,7 +9,7 @@ description = "Audit a Python release end-to-end: wheel and sdist metadata, vers
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
-authors = [{ name = "Calas Automations Inc.", email = "calasdan-sketch@users.noreply.github.com" }]
+authors = [{ name = "Calas Automations Inc.", email = "office@calasautomations.com" }]
 keywords = ["packaging", "wheel", "sdist", "release", "metadata", "pypi", "qa"]
 classifiers = [
     "Development Status :: 3 - Alpha",
